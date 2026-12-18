@@ -214,6 +214,10 @@ func _build_scene() -> PeregrineStatCard:
 	var root := PeregrineStatCard.new()
 	root.name = "PeregrineCard"
 	root.size = FRAME
+	# The running viewport clips to this frame; the editor's 2D view does not.
+	# Clipping at the root makes the Godotion panel preview in the editor hide
+	# the same off-frame slide-in starts and reticle overflow that F6 hides.
+	root.clip_contents = true
 
 	_build_backdrop(root)
 	_build_left_column(root)

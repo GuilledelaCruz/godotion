@@ -210,6 +210,7 @@ func _probe_autokey_arming() -> void:
 	# Armed: the selected key sits at the playhead, so a viewport move lands.
 	_set_playhead(0.0)
 	_select(track, first)
+	_check(_panel.is_processing(), "a key armed at the playhead turns per-frame polling on")
 	_card(1).position = Vector2(80, 400)
 	_panel._capture_autokey()
 	_close(float(first.value), 400.0, "auto-key captures into the key at the playhead")
@@ -220,6 +221,7 @@ func _probe_autokey_arming() -> void:
 	var before: float = float(second.value)
 	_set_playhead(0.0)
 	_select(track, second)
+	_check(not _panel.is_processing(), "a key away from the playhead leaves per-frame polling off")
 	_card(1).position = Vector2(80, 123)
 	_panel._capture_autokey()
 	_close(float(second.value), before, "auto-key ignores a key away from the playhead")
@@ -231,6 +233,12 @@ func _probe_autokey_arming() -> void:
 	_panel._apply_preview()
 	_panel._capture_autokey()
 	_close(float(first.value), keyed, "scrubbing does not corrupt the selected key")
+
+	_panel._set_previewing(true)
+	_check(_panel.is_processing(), "preview playback keeps per-frame polling on")
+	_panel._set_previewing(false)
+	_panel._view.clear()
+	_check(not _panel.is_processing(), "an idle panel turns per-frame polling off")
 
 
 func _probe_clipboard() -> void:

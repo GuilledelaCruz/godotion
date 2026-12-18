@@ -11,7 +11,7 @@ const CurveCanvas := preload("res://addons/godotion/editor/curve_canvas.gd")
 const AddTrackDialog := preload("res://addons/godotion/editor/add_track_dialog.gd")
 const ViewState := preload("res://addons/godotion/editor/timeline_view_state.gd")
 const KeyClipboard := preload("res://addons/godotion/editor/key_clipboard.gd")
-const GodotionTheme := preload("res://addons/godotion/editor/godotion_theme.gd")
+const TimelineToolbar := preload("res://addons/godotion/editor/timeline_toolbar.gd")
 
 ## Context-menu ids for the track gutter.
 enum TrackMenu { DELETE, DUPLICATE, OFFSET, SELECT_KEYS, CLEAR_KEYS, ADD_CUE }
@@ -19,18 +19,8 @@ enum TrackMenu { DELETE, DUPLICATE, OFFSET, SELECT_KEYS, CLEAR_KEYS, ADD_CUE }
 ## How close a selected key must sit to the playhead to absorb an auto-key.
 const AUTOKEY_EPSILON := 0.0005
 
-## Preview speed multipliers, and the index of the 1x entry.
-const PREVIEW_SPEEDS := [0.25, 0.5, 1.0, 2.0]
-const PREVIEW_SPEED_NAMES := ["0.25x", "0.5x", "1x", "2x"]
-const PREVIEW_SPEED_DEFAULT := 2
-
 ## How long a status message stays up.
 const STATUS_SECONDS := 4.0
-
-## Interpolation labels, indexed by [enum MotionKey.Interp]. The three eases are
-## named for the curve they are — cubic — so they no longer read as synonyms of
-## the CSS-named bezier presets, which are a different thing entirely.
-const INTERP_NAMES := ["Constant", "Linear", "Cubic In", "Cubic Out", "Cubic In-Out", "Bezier"]
 
 var undo_redo: EditorUndoRedoManager
 
@@ -40,6 +30,7 @@ var _canvas: TimelineCanvas
 var _curve: CurveCanvas
 var _view: ViewState
 var _clipboard: KeyClipboard
+var _toolbar: TimelineToolbar
 
 var _play_button: Button
 var _stop_button: Button
@@ -102,7 +93,6 @@ func _ready() -> void:
 	_status_timer.timeout.connect(func() -> void: _status_label.text = "")
 	add_child(_status_timer)
 
-	set_process(true)
 	_refresh_controls()
 
 
@@ -128,196 +118,30 @@ func _status(message: String, error: bool = false) -> void:
 # -- construction -------------------------------------------------------------
 
 func _build_toolbar() -> void:
-	# HFlowContainer, not HBoxContainer. An HBox reports the *sum* of its
-	# children as its minimum width, and a bottom panel's minimum width
-	# propagates up to the editor's dock splitter — so two full toolbars of
-	# buttons made the whole editor wider than the screen and pushed the
-	# right-hand docks off the edge. A flow container's minimum is its widest
-	# single child, so the toolbar wraps onto a second line instead.
-	var bar := HFlowContainer.new()
-	bar.add_theme_constant_override("h_separation", 4)
-	add_child(bar)
-
-	_make_button(bar, "|<", &"", "Go to start.").pressed.connect(_on_go_start)
-	_make_button(bar, "", &"ArrowLeft", "Step back one frame.").pressed.connect(func() -> void: _step_frame(-1))
-	_play_button = _make_button(bar, "Play", &"Play", "Preview the timeline in the editor viewport.")
-	_play_button.pressed.connect(_on_play_pressed)
-	_make_button(bar, "", &"ArrowRight", "Step forward one frame.").pressed.connect(func() -> void: _step_frame(1))
-	_make_button(bar, ">|", &"", "Go to end.").pressed.connect(_on_go_end)
-	_stop_button = _make_button(bar, "Stop", &"Stop", "Stop preview and rewind to 0.")
-	_stop_button.pressed.connect(_on_stop_pressed)
-
-	_loop_button = _make_button(bar, "", &"Loop", "Loop the editor preview.")
-	_loop_button.toggle_mode = true
-
-	_speed_picker = OptionButton.new()
-	_speed_picker.tooltip_text = "Preview playback speed. Does not change the MotionPlayer's own speed_scale."
-	_speed_picker.custom_minimum_size.x = 72
-	for label in PREVIEW_SPEED_NAMES:
-		_speed_picker.add_item(label)
-	_speed_picker.select(PREVIEW_SPEED_DEFAULT)
-	bar.add_child(_speed_picker)
-
-	bar.add_child(VSeparator.new())
-
-	_key_button = _make_button(bar, "Key", &"Key",
-		"Key the playhead from each track's current scene value. Press again on an existing key to re-record it.")
-	_key_button.pressed.connect(_on_key_pressed)
-	_add_track_button = _make_button(bar, "Add Track", &"Add", "Add a track for a scene node.")
-	_add_track_button.pressed.connect(_on_add_track_pressed)
-	_delete_button = _make_button(bar, "", &"Remove", "Delete the selected keys.")
-	_delete_button.pressed.connect(_on_delete_pressed)
-
-	bar.add_child(VSeparator.new())
-
-	_interp_picker = OptionButton.new()
-	_interp_picker.tooltip_text = "Interpolation of the selected keys."
-	_interp_picker.custom_minimum_size.x = 116
-	# Named for the curve they actually are. They used to be "Ease In/Out",
-	# which collided word-for-word with the CSS presets one dropdown along —
-	# same words, different curves, no way to tell which you were getting.
-	for name in INTERP_NAMES:
-		_interp_picker.add_item(name)
-	_interp_picker.item_selected.connect(_on_interp_selected)
-	bar.add_child(_interp_picker)
-
-	_preset_picker = OptionButton.new()
-	_preset_picker.tooltip_text = "Apply an easing preset to the selected keys."
-	_preset_picker.custom_minimum_size.x = 116
-	_preset_picker.add_item("Preset…")
-	for name in MotionEasing.preset_names():
-		_preset_picker.add_item(name)
-	_preset_picker.item_selected.connect(_on_preset_selected)
-	bar.add_child(_preset_picker)
-
-	bar.add_child(VSeparator.new())
-
-	_snap_button = _make_button(bar, "Snap", &"SnapGrid", "Snap keys and the playhead to frames. Hold Ctrl to bypass.")
-	_snap_button.toggle_mode = true
-	_snap_button.button_pressed = true
-	_snap_button.toggled.connect(func(on: bool) -> void: _view.snap_enabled = on)
-
-	_make_button(bar, "Fit", &"Zoom", "Zoom so the whole duration is visible.") \
-		.pressed.connect(func() -> void: _canvas.zoom_to_fit())
-	_make_button(bar, "", &"ZoomMore", "Zoom to the selected keys.") \
-		.pressed.connect(func() -> void: _canvas.zoom_to_selection())
-
-	_curve_button = _make_button(bar, "Curves", &"EditBezier", "Switch between the dope sheet and the value graph.")
-	_curve_button.toggle_mode = true
-	_curve_button.toggled.connect(_on_curve_toggled)
-
-	_normalize_button = _make_button(bar, "Norm", &"",
-		"Scale each curve to its own value range, so a 0..1 track is readable next to a 0..600 one.")
-	_normalize_button.toggle_mode = true
-	_normalize_button.toggled.connect(func(on: bool) -> void: _curve.normalize = on)
-
-	bar.add_child(VSeparator.new())
-
-	_make_button(bar, "", &"Marker", "Add a marker at the playhead.").pressed.connect(_on_add_marker)
-	_region_button = _make_button(bar, "Region", &"Loop", "Restrict playback to a loop region.")
-	_region_button.toggle_mode = true
-	_region_button.toggled.connect(_on_region_toggled)
-
-	var bar2 := HFlowContainer.new()
-	bar2.add_theme_constant_override("h_separation", 4)
-	add_child(bar2)
-
-	bar2.add_child(_make_label("Duration"))
-	_duration_spin = SpinBox.new()
-	_duration_spin.min_value = 0.1
-	_duration_spin.max_value = 3600.0
-	_duration_spin.step = 0.1
-	_duration_spin.suffix = "s"
-	_duration_spin.custom_minimum_size.x = 88
-	_duration_spin.value_changed.connect(_on_duration_changed)
-	bar2.add_child(_duration_spin)
-
-	bar2.add_child(_make_label("FPS"))
-	_fps_spin = SpinBox.new()
-	_fps_spin.min_value = 1
-	_fps_spin.max_value = 240
-	_fps_spin.step = 1
-	_fps_spin.custom_minimum_size.x = 64
-	_fps_spin.value_changed.connect(_on_fps_changed)
-	bar2.add_child(_fps_spin)
-
-	_frames_button = _make_button(bar2, "Frames", &"Time", "Show the ruler in frames instead of seconds.")
-	_frames_button.toggle_mode = true
-	_frames_button.toggled.connect(func(on: bool) -> void: _canvas.show_frames = on)
-
-	bar2.add_child(VSeparator.new())
-	bar2.add_child(_make_label("Filter"))
-	_filter_edit = LineEdit.new()
-	_filter_edit.placeholder_text = "Track or property…"
-	_filter_edit.custom_minimum_size.x = 160
-	# Both views filter, or switching views silently changes what you are
-	# looking at while the filter box still claims otherwise.
-	_filter_edit.text_changed.connect(func(t: String) -> void:
-		_canvas.filter_text = t
-		_curve.filter_text = t)
-	bar2.add_child(_filter_edit)
-
-	_time_label = _make_readout(bar2, 108)
-
-	bar2.add_child(VSeparator.new())
-	_key_label = _make_readout(bar2, 300)
-	_key_label.add_theme_color_override("font_color", Color("ffd166"))
-	_key_label.tooltip_text = "The selected key: property, value, time and interpolation. '● REC' means it sits at the playhead and will absorb viewport moves."
-
-	bar2.add_child(VSeparator.new())
-	_status_label = _make_readout(bar2, 0)
-	_status_label.add_theme_color_override("font_color", Color("8fd694"))
-
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar2.add_child(spacer)
-
-	_title_label = _make_readout(bar2, 0)
-	_title_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
-
-	_save_button = _make_button(bar2, "Save", &"Save", "Write the timeline resource to disk.")
-	_save_button.pressed.connect(_on_save_pressed)
-
-
-func _make_button(parent: Node, text: String, icon_name: StringName, tooltip: String) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.tooltip_text = tooltip
-	button.focus_mode = Control.FOCUS_NONE
-	var icon := GodotionTheme.icon(icon_name) if icon_name != &"" else null
-	if icon != null:
-		button.icon = icon
-	elif button.text.is_empty():
-		# Never leave a button with neither text nor icon — it would be invisible.
-		button.text = tooltip.get_slice(" ", 0)
-	parent.add_child(button)
-	return button
-
-
-func _make_label(text: String) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
-	return label
-
-
-## A toolbar readout whose text length cannot widen the panel.
-##
-## A plain [Label] reports its full untruncated text as its minimum width, an
-## [HBoxContainer] sums its children's minimums, and a bottom panel's minimum
-## width propagates all the way up to the editor's dock splitter. So a timeline
-## with a long name and a long resource path — `_title_label` shows both —
-## silently forced the whole editor wider than the screen and pushed the
-## right-hand docks off the edge. Trimming with an ellipsis drops the minimum to
-## whatever is asked for here instead.
-func _make_readout(parent: Control, min_width: int) -> Label:
-	var label := Label.new()
-	label.custom_minimum_size.x = min_width
-	label.clip_text = true
-	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.mouse_filter = Control.MOUSE_FILTER_PASS
-	parent.add_child(label)
-	return label
+	_toolbar = TimelineToolbar.new()
+	_toolbar.build(self)
+	_play_button = _toolbar.play_button
+	_stop_button = _toolbar.stop_button
+	_key_button = _toolbar.key_button
+	_add_track_button = _toolbar.add_track_button
+	_delete_button = _toolbar.delete_button
+	_snap_button = _toolbar.snap_button
+	_loop_button = _toolbar.loop_button
+	_region_button = _toolbar.region_button
+	_frames_button = _toolbar.frames_button
+	_curve_button = _toolbar.curve_button
+	_normalize_button = _toolbar.normalize_button
+	_save_button = _toolbar.save_button
+	_interp_picker = _toolbar.interp_picker
+	_preset_picker = _toolbar.preset_picker
+	_speed_picker = _toolbar.speed_picker
+	_duration_spin = _toolbar.duration_spin
+	_fps_spin = _toolbar.fps_spin
+	_filter_edit = _toolbar.filter_edit
+	_time_label = _toolbar.time_label
+	_key_label = _toolbar.key_label
+	_title_label = _toolbar.title_label
+	_status_label = _toolbar.status_label
 
 
 func _build_views() -> void:
@@ -416,7 +240,11 @@ func edit_timeline(timeline: MotionTimeline) -> void:
 func set_timeline(timeline: MotionTimeline) -> void:
 	if _timeline == timeline:
 		return
+	if _timeline != null and _timeline.changed.is_connected(_on_timeline_changed):
+		_timeline.changed.disconnect(_on_timeline_changed)
 	_timeline = timeline
+	if timeline != null and not timeline.changed.is_connected(_on_timeline_changed):
+		timeline.changed.connect(_on_timeline_changed)
 	_canvas.timeline = timeline
 	_curve.timeline = timeline
 	_view.clear()
@@ -428,6 +256,10 @@ func set_timeline(timeline: MotionTimeline) -> void:
 		_region_button.set_pressed_no_signal(timeline.loop_region_enabled)
 		_canvas.zoom_to_fit()
 	_refresh_controls()
+
+
+func _on_timeline_changed() -> void:
+	_sync_processing()
 
 
 func get_timeline() -> MotionTimeline:
@@ -486,6 +318,7 @@ func _refresh_controls() -> void:
 		_title_label.text = "%s  ·  %s" % [_timeline.timeline_name, path if path != "" else "(built-in)"]
 	else:
 		_title_label.text = ""
+	_sync_processing()
 
 
 func _update_time_label() -> void:
@@ -529,9 +362,9 @@ static func _format_value(value: Variant) -> String:
 
 
 static func _interp_name(interp: int) -> String:
-	if interp < 0 or interp >= INTERP_NAMES.size():
+	if interp < 0 or interp >= TimelineToolbar.INTERP_NAMES.size():
 		return "?"
-	return INTERP_NAMES[interp]
+	return TimelineToolbar.INTERP_NAMES[interp]
 
 
 # -- selection ----------------------------------------------------------------
@@ -565,6 +398,27 @@ func _on_curve_toggled(on: bool) -> void:
 
 # -- editor preview -----------------------------------------------------------
 
+## Idle panels have no per-frame work, so processing is switched on only while
+## previewing or while a selected key sits at the playhead and can absorb an
+## auto-key edit. Every event that can arm or disarm that state calls this.
+func _sync_processing() -> void:
+	set_process(_previewing or _has_armed_autokey())
+
+
+func _has_armed_autokey() -> bool:
+	if _timeline == null or _view.is_empty():
+		return false
+	var time: float = _timeline.snap_to_frame(_view.playhead)
+	for entry in _view.get_selection():
+		var track: MotionTrack = entry["track"]
+		if track == null or track.locked or track.is_trigger():
+			continue
+		var key: MotionKey = entry["key"]
+		if absf(key.time + track.time_offset - time) <= AUTOKEY_EPSILON:
+			return true
+	return false
+
+
 func _process(delta: float) -> void:
 	if _previewing and _timeline != null:
 		_advance_preview(delta)
@@ -588,8 +442,8 @@ func _advance_preview(delta: float) -> void:
 func _preview_speed() -> float:
 	if _speed_picker == null:
 		return 1.0
-	var index := clampi(_speed_picker.selected, 0, PREVIEW_SPEEDS.size() - 1)
-	return PREVIEW_SPEEDS[index]
+	var index := clampi(_speed_picker.selected, 0, TimelineToolbar.PREVIEW_SPEEDS.size() - 1)
+	return TimelineToolbar.PREVIEW_SPEEDS[index]
 
 
 func _set_previewing(on: bool) -> void:
@@ -647,6 +501,7 @@ func _step_frame(direction: int) -> void:
 func _on_playhead_moved(_time: float) -> void:
 	_apply_preview()
 	_update_time_label()
+	_sync_processing()
 	_canvas.queue_redraw()
 	_curve.queue_redraw()
 

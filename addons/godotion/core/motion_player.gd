@@ -68,14 +68,18 @@ var _editor_triggers_armed: bool = false
 ## window and fires on the opening frame.
 var _fired_through: float = -1.0
 var _node_cache: Dictionary = {}
+## Node paths already warned about (and the `__root__` marker). Property-name
+## warnings live in [member _property_valid] so a missing property on one node
+## can never silence the same property on another.
 var _warned_paths: Dictionary = {}
 ## Argument count of each trigger track's method, probed once per track. Firing
 ## a no-arg method with an argument is a hard error in GDScript, so the arity
 ## has to be known before the first call rather than discovered by crashing.
 var _trigger_arity: Dictionary = {}
-## Properties already probed for existence, successes included, so a healthy
-## track costs no extra lookup after the first frame.
-var _probed_paths: Dictionary = {}
+## Existence of each `(node instance, property)` pair, probed once, mapped to
+## true/false. Keyed per node rather than per property name: a typo on one node
+## must not disable a valid track with the same property on another node.
+var _property_valid: Dictionary = {}
 ## Tracks already checked for a layout conflict, so the warning fires once.
 var _checked_tracks: Dictionary = {}
 
@@ -288,16 +292,17 @@ func _apply_value(node: Node, track: MotionTrack, value: Variant) -> void:
 	# set_indexed handles both plain properties and sub-paths like "position:x".
 	# It fails silently on unknown paths, so we probe once and warn.
 	#
-	# "Once" means once: the cache used to record only failures, so a healthy
-	# track re-ran get_indexed every frame forever. The path is cached on the
-	# track for the same reason — building it here allocated per track per frame.
+	# "Once" means once, and per node: a healthy track costs no extra lookup
+	# after the first frame, while a missing property on one node stays scoped to
+	# that node instead of disabling the same property name everywhere.
 	var path := track.get_property_path()
-	if not _probed_paths.has(track.property):
-		_probed_paths[track.property] = true
-		if node.get_indexed(path) == null:
-			_warned_paths[track.property] = true
+	var cache_key := "%d|%s" % [node.get_instance_id(), track.property]
+	if not _property_valid.has(cache_key):
+		var exists := _property_exists(node, track.property, path)
+		_property_valid[cache_key] = exists
+		if not exists:
 			push_warning("Godotion: node '%s' has no property '%s'." % [node.name, track.property])
-	if _warned_paths.has(track.property):
+	if not _property_valid[cache_key]:
 		return
 	if not _checked_tracks.has(track):
 		_checked_tracks[track] = true
@@ -305,6 +310,30 @@ func _apply_value(node: Node, track: MotionTrack, value: Variant) -> void:
 		if not conflict.is_empty():
 			push_warning("Godotion: %s" % conflict)
 	node.set_indexed(path, value)
+
+
+## True when [param property] names a real property on [param node].
+##
+## `get_indexed(path) != null` is not a validity test: many legitimate
+## properties hold `null` until assigned (a `TextureRect.texture`, an
+## `AudioStreamPlayer.stream`), and treating those as missing silently dropped
+## the track. The base name is checked against the property list instead, and
+## only an indexed sub-path like `position:x` additionally needs a non-null
+## component read, since a component of a live value cannot be null.
+static func _property_exists(node: Node, property: String, path: NodePath) -> bool:
+	var base := property.get_slice(":", 0)
+	if base.is_empty():
+		return false
+	var listed := false
+	for entry in node.get_property_list():
+		if String(entry.name) == base:
+			listed = true
+			break
+	if not listed:
+		return false
+	if property == base:
+		return true
+	return node.get_indexed(path) != null
 
 
 ## Properties a [Container] overwrites on its children every layout pass.
@@ -365,7 +394,7 @@ func _resolve_node(root: Node, path: NodePath) -> Node:
 func invalidate_cache() -> void:
 	_node_cache.clear()
 	_warned_paths.clear()
-	_probed_paths.clear()
+	_property_valid.clear()
 	_checked_tracks.clear()
 	_trigger_arity.clear()
 

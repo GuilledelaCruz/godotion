@@ -42,13 +42,17 @@ Canonical handoff file. Append a dated entry when concluding a work session.
 
 ## Environment
 
-- Godot **4.7-stable** (`5b4e0cb0f`) lives at `Godot_v4.7-stable_win64.exe` in
-  this folder, and also at `C:\Users\Sand\Desktop\Coding\Godot\`. Use the
-  `_console.exe` variant for headless runs — the plain exe detaches stdout.
-- The binaries are gitignored (`Godot_v*.exe`).
-- Verify with:
-  `.\Godot_v4.7-stable_win64_console.exe --headless --path . --import`
-  then `... --script res://tests/test_core.gd` (exits non-zero on failure).
+- Godot **4.8-stable** (`6b1d9928d`) lives at
+  `/home/guille/Programas/Godot/Godot_v4.8-stable_linux.x86_64`.
+- Historical: the project was originally developed on 4.7-stable
+  (`5b4e0cb0f`) with Windows binaries kept alongside the project; those are
+  gitignored (`Godot_v*.exe`).
+- Verify with the 4.8 binary:
+  `GODOT --headless --path . --import`, then
+  `GODOT --headless --path . --script res://tests/test_core.gd` (exits non-zero
+  on failure), the editor probe
+  `GODOT --headless --editor --path . -- --godotion-probe`, and both
+  `diagnose.gd` demo checks listed in CI.
 
 ## 2026-08-07 — v0.1.0 scaffold
 
@@ -437,3 +441,122 @@ resolve and the suite reports hundreds of bogus parse errors.
 3. `addons/godotion/plugin.cfg` still says `version="1.1.0"`. It has not been
    bumped since, and was left alone here rather than drive-by edited; decide
    whether it should track the changelog or be removed as a version source.
+
+## 2026-12-18 — v1.2.3, migration to Godot 4.8
+
+Opened and migrated the project in **Godot 4.8-stable** (`6b1d9928d`). **No
+plugin or test code needed to change** — all suites were already green on 4.8
+before any edit: import clean, 333/333 core assertions, 67/67 editor probe, and
+`diagnose.gd` clean on both demos.
+
+What the 4.8 editor wrote when the project was opened and saved:
+
+- `config/features` `"4.7"` -> `"4.8"`; it also dropped the now-default
+  `window/stretch/aspect="keep"` line (4.8 still resolves the setting to `keep`)
+  and the `[animation]` compatibility flag from `project.godot`.
+- `uid://` attributes on scene/resource headers and every `ext_resource` in
+  `demo.tscn`, `demo_timeline.tres`, `peregrine.tscn`, `peregrine_card.tres`
+  and `peregrine_timeline.tres`.
+- The four SVG/JPG `.import` files gained 4.8's new importer fields:
+  `compress/high_quality_mode`, `mipmaps/preserve_alpha_test_coverage`,
+  `mipmaps/alpha_test_threshold`.
+- `peregrine.tscn` (semantics unchanged): `shader_parameter/* = null` entries
+  were materialised to explicit values equal to each shader's uniform defaults
+  (so they no longer track future shader-default changes), `theme_override_*`
+  properties were reordered, and `FooterMeta`'s `Left`/`Right` offsets were
+  persisted from the `@tool` script's `reset_size()` layout pass.
+- A shutdown-only leak notice appears in `diagnose.gd` runs on 4.8 (exit 0);
+  it reproduces on a pre-migration copy, so it is not caused by the migration.
+
+Non-code bookkeeping done for this pass: CI bumped to `4.8-stable`, README
+status/version-support lines updated to v1.2.3 / 4.8-stable, `CHANGELOG.md`
+gained a `1.2.3` section with link refs brought up to date, and both
+`plugin.cfg` files now say `version="1.2.3"`.
+
+### Next session should
+
+1. **Clip the Godotion panel preview to the frame rect** (still outstanding
+   from v1.2.2) — visible discrepancy vs F6.
+2. **Drive the panel by hand in a real editor** — still the only item no
+   automated pass can reach.
+3. Review the earlier-noted runtime defects that remain unfixed: the
+   `MotionPlayer._apply_value` caches are keyed only by property name (one
+   failing node can silence the same property on other nodes, and a valid
+   property currently holding `null` is treated as missing), and
+   `MotionTimeline.get_play_range()` can return an inverted range when
+   `loop_region_start >= duration`. Also reconsider whether to keep the
+   materialised shader defaults in `peregrine.tscn` or revert them to `null`.
+
+## 2026-12-18 — follow-up fixes: probe caches, play range, preview clip, diagnose leak
+
+Addressed the first four items from the previous list, no new functionality:
+
+1. **MotionPlayer property probes are per `(node, property)`** now
+   (`_property_valid` keyed by `instance_id|property`), checked against
+   `get_property_list()` rather than `get_indexed() == null`, so a missing
+   property on one node cannot silence the same property elsewhere and a valid
+   property currently holding `null` still writes. `_warned_paths` is back to
+   node paths only. Test: `_test_player_property_probe_isolation()`.
+2. **`MotionTimeline.get_play_range()`** clamps `start` into `[0, duration]`
+   and falls back to the full duration for empty/inverted regions (with or
+   without `loop_region_enabled`). Test cases added to `_test_loop_region()`.
+3. **Preview clipping**: `clip_contents = true` on the peregrine root
+   `PeregrineCard` (in `peregrine.tscn` and emitted by `build_peregrine.gd`).
+   The preview is not drawn by the panel — it poses the real scene in the
+   editor's 2D view — so the root Control is the only place that can clip to
+   the 1920x1080 frame the way F6 does. Verified by loading the scene: root
+   `clip_contents=true`, size 1920x1080.
+4. **`diagnose.gd` shutdown leak on 4.8** was the t=0 trigger cue firing on
+   the first processed frame (MotionPlayer has `autoplay=true` in the demo),
+   leaving an `AudioStreamPlaybackWAV` and `ambient-air.wav` live at quit.
+   Diagnose now stores authored `autoplay` in metadata and sets the runtime
+   copy to `false` before `add_child`; report still prints `autoplay=true`,
+   and `--verbose` diagnose runs show no leaked instances or resources.
+   Note: `set_process(false)` after `add_child` is too late in a
+   `SceneTree._initialize()` script — the root is not in the tree yet during
+   `_initialize`, so `_ready` runs only after it returns and re-enables process.
+
+**Verification on 4.8-stable:** import OK; core 342/342; probe 67/67; both
+diagnose runs clean with no exit leak warnings. Runtime totals: 342 core
+assertions. Remaining items: manual editor-mouse QA and the materialised
+shader-defaults decision.
+
+## 2026-12-18 — points 7 and 8: polling and editor split
+
+1. **Auto-key polling is off when idle.** `timeline_panel.gd` used to call
+   `set_process(true)` for the lifetime of the plugin and early-return in
+   `_capture_autokey()`. Now `_sync_processing()` sets processing to
+   `_previewing or _has_armed_autokey()`, where armed means a selected
+   non-trigger key on an unlocked track sits within `AUTOKEY_EPSILON` of the
+   snapped playhead. It runs from `_refresh_controls()`, `_on_playhead_moved()`
+   and a `changed` subscription on the bound timeline (connected/disconnected in
+   `set_timeline`), covering selection, preview, key drags, lock and undo/redo.
+   Probe gained 4 assertions around the state transitions (67 → 71).
+2. **Split without behaviour change:** new
+   `editor/timeline_toolbar.gd` (~240 lines) builds and owns both toolbar rows,
+   their controls and the preview/interpolation constants; `timeline_panel.gd`
+   copies the control references into its existing fields (which is why the
+   probe's `_panel._curve_button` / `_preset_picker` still work). New
+   `editor/timeline_canvas_renderer.gd` (~310 lines) holds every draw helper;
+   `timeline_canvas.gd` keeps input, hit-testing, scrollbars, view state and a
+   one-line `_draw()` forwarding to `Renderer.render(self)`. Drawing through
+   the invoking canvas is valid outside the canvas only when called during its
+   own `_draw`; verified with a headless 900×420 canvas that produced 10 rows
+   without errors. `timeline_panel.gd` is ~1170 lines and `timeline_canvas.gd`
+   ~690.
+
+**Verification on 4.8-stable:** import OK; core 342/342; probe 71/71; both
+diagnose runs clean; canvas smoke draw clean. Note the `:=` inference trap one
+more time: renderer functions take an untyped canvas, so every value derived
+from `canvas.*` needs an explicit type annotation, not `:=`.
+
+### Follow-up: diagnose property check
+
+`tests/diagnose.gd` now calls `MotionPlayer._property_exists()` instead of
+testing `get_indexed(path) == null`, matching the runtime's validity rule: a
+valid property currently holding `null` (`TextureRect.texture`,
+`AudioStreamPlayer.stream`) is reported normally, while an invalid property
+name still raises the warning. Verified with a temporary scene containing a
+`texture` track on a null-default `TextureRect` (no warning) and a bogus `nope`
+property on a plain `Node` (warning preserved); core 342/342 and probe 71/71
+unchanged.

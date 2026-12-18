@@ -193,9 +193,16 @@ func get_active_tracks() -> Array[MotionTrack]:
 
 ## Effective playback range: the loop region when one is active, else the whole
 ## authored duration.
+## A region that starts at or past the authored duration, or whose clamped end
+## does not exceed its start, is ignored and degrades to the full duration —
+## returning an inverted or zero-length range would poison wrap_time(),
+## get_cycle() and is_finished() with a negative or zero span.
 func get_play_range() -> Vector2:
 	if loop_region_enabled and loop_region_end > loop_region_start:
-		return Vector2(loop_region_start, minf(loop_region_end, duration))
+		var start := clampf(loop_region_start, 0.0, duration)
+		var end := minf(loop_region_end, duration)
+		if end > start:
+			return Vector2(start, end)
 	return Vector2(0.0, duration)
 
 

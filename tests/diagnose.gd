@@ -26,10 +26,20 @@ func _initialize() -> void:
 
 	var packed: PackedScene = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
 	var root := packed.instantiate()
-	get_root().add_child(root)
-
 	var players: Array[MotionPlayer] = []
 	_collect(root, players)
+	# The diagnostic is passive: an autoplaying MotionPlayer would fire its
+	# trigger cues once the tree starts processing, and a cue calling `play()`
+	# leaves an AudioStreamPlayback live at quit — reported by Godot 4.8 as a
+	# leaked instance and a resource still in use. `_ready` runs after this
+	# `_initialize()` returns, so `set_process(false)` here would be undone by
+	# `_ready` calling `play()`; disarm `autoplay` before adding instead, keeping
+	# the authored value in metadata for the report.
+	for player in players:
+		player.set_meta("godotion_authored_autoplay", player.autoplay)
+		player.autoplay = false
+	get_root().add_child(root)
+
 	if players.is_empty():
 		print("!! No MotionPlayer in this scene. Nothing to animate.")
 		quit(1)
@@ -70,7 +80,8 @@ func _flag(text: String) -> void:
 func _report_player(player: MotionPlayer, scene_root: Node) -> void:
 	print("MotionPlayer '%s'" % player.name)
 	print("  autoplay=%s  speed=%.2f  apply_when_stopped=%s" % [
-		str(player.autoplay), player.speed_scale, str(player.apply_when_stopped)])
+		str(player.get_meta("godotion_authored_autoplay", player.autoplay)),
+		player.speed_scale, str(player.apply_when_stopped)])
 
 	var timeline := player.timeline
 	if timeline == null:
@@ -168,7 +179,9 @@ func _report_track(track: MotionTrack, root: Node, is_active: bool) -> void:
 		_report_trigger(track, node, keys)
 		return
 
-	if node.get_indexed(NodePath(track.property)) == null:
+	# Same existence rule as MotionPlayer: a valid property whose current value
+	# is null (an unassigned texture or stream) is not a missing property.
+	if not MotionPlayer._property_exists(node, track.property, NodePath(track.property)):
 		_flag("'%s' has no property '%s'." % [node.name, track.property])
 		return
 

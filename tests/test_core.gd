@@ -36,6 +36,7 @@ func _initialize() -> void:
 	_test_layout_conflict()
 	_test_property_picker_order()
 	_test_player_applies_to_scene()
+	_test_player_property_probe_isolation()
 	_test_duplicate_track_is_complete()
 	_test_reorder_by_track()
 	_test_handles_emit_changed()
@@ -480,6 +481,23 @@ func _test_loop_region() -> void:
 	timeline.loop_region_end = 0.5
 	_check(timeline.get_play_range() == Vector2(0.0, 4.0), "inverted region is ignored")
 
+	# A region entirely past the authored duration must not return an inverted
+	# range (start > end) that would poison wrap_time/get_cycle/is_finished.
+	timeline.loop_region_start = 5.0
+	timeline.loop_region_end = 6.0
+	_check(timeline.get_play_range() == Vector2(0.0, 4.0), "region past the duration is ignored")
+	timeline.loop_mode = MotionTimeline.LoopMode.LOOP
+	_close(timeline.wrap_time(5.0), 1.0, "wrapping stays sane when the region is past the duration")
+	_check(timeline.get_cycle(8.0) == 2, "cycle count stays sane when the region is past the duration")
+
+	timeline.loop_region_start = 4.0
+	timeline.loop_region_end = 6.0
+	_check(timeline.get_play_range() == Vector2(0.0, 4.0), "empty region at the duration is ignored")
+
+	timeline.loop_region_start = 3.0
+	timeline.loop_region_end = 9.0
+	_check(timeline.get_play_range() == Vector2(3.0, 4.0), "region end is clamped to duration")
+
 
 func _test_easing_presets() -> void:
 	_check(MotionEasing.preset_names().size() > 0, "presets are listed")
@@ -671,6 +689,59 @@ func _test_player_applies_to_scene() -> void:
 	broken.set_key(0.0, 5.0)
 	player.apply_at(0.0)
 	_check(true, "missing node path does not crash")
+
+	root.queue_free()
+
+
+class NullableTarget extends Node:
+	@export var payload: Resource = null
+
+
+## Regression: property probes were cached by property name alone, so a track
+## whose property was missing on one node disabled the same property name on
+## every other node; and `get_indexed(path) == null` mistook a valid property
+## whose current value is null for a missing one.
+func _test_player_property_probe_isolation() -> void:
+	var root := Node2D.new()
+	get_root().add_child(root)
+
+	var plain := Node.new()
+	plain.name = "Plain"
+	root.add_child(plain)
+	var target := Node2D.new()
+	target.name = "Target"
+	root.add_child(target)
+	var nullable := NullableTarget.new()
+	nullable.name = "Nullable"
+	root.add_child(nullable)
+
+	var player := MotionPlayer.new()
+	root.add_child(player)
+	player.root_node = player.get_path_to(root)
+	var timeline := MotionTimeline.new()
+	timeline.duration = 1.0
+
+	var bad := timeline.get_or_create_track(root.get_path_to(plain), "position:x")
+	bad.set_key(0.0, 0.0)
+	var good := timeline.get_or_create_track(root.get_path_to(target), "position:x")
+	good.set_key(0.0, 42.0)
+	var payload := Gradient.new()
+	var nullable_track := timeline.get_or_create_track(root.get_path_to(nullable), "payload")
+	nullable_track.set_key(0.0, payload)
+	player.timeline = timeline
+
+	player.apply_at(0.0)
+	_close(target.position.x, 42.0, "a bad property on one node does not silence another node")
+	_check(nullable.payload == payload, "a valid property holding null is still written")
+
+	# Repeat with the valid track first and a fresh cache.
+	target.position.x = 0.0
+	nullable.payload = null
+	player.invalidate_cache()
+	timeline.move_track(1, 0)
+	player.apply_at(0.0)
+	_close(target.position.x, 42.0, "valid track first still writes")
+	_check(nullable.payload == payload, "null-valued property still writes after a cache reset")
 
 	root.queue_free()
 

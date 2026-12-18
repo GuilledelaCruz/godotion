@@ -6,8 +6,8 @@ Scene nodes become tracks. Each track drives one property of one node, keyed on
 a drawn timeline that sits in the editor's bottom panel and borrows the editor's
 own icons and theme so it reads as part of Godot rather than bolted onto it.
 
-> **Status: v1.2.1.** Verified on **Godot 4.7-stable**: clean import, plugin
-> loads, **333 headless assertions** over the runtime core, and **67 assertions
+> **Status: v1.2.3.** Verified on **Godot 4.8-stable**: clean import, plugin
+> loads, **342 headless assertions** over the runtime core, and **71 assertions
 > driven against a live editor** covering keying, re-keying, auto-key arming,
 > the clipboard, track reordering, locking, markers, the loop region, the curve
 > editor and trigger tracks. Both suites run in CI on every push.
@@ -281,8 +281,10 @@ addons/godotion/
     motion_easing.gd     easing curves and the bezier solver
     motion_marker.gd     a named point on the timeline
   editor/                editor-only — never loaded at runtime
-    timeline_panel.gd    toolbar, dialogs, all undoable mutations
-    timeline_canvas.gd   the dope sheet and its input handling
+    timeline_panel.gd    panel shell, dialogs, preview, auto-key, mutations
+    timeline_toolbar.gd  builds/owns both toolbar rows and wired controls
+    timeline_canvas.gd   the dope sheet: input, hit-testing, view state
+    timeline_canvas_renderer.gd  draws the dope sheet for the canvas
     curve_canvas.gd      the value graph and bezier handle editing
     timeline_view_state.gd  zoom/pan/playhead/selection, shared by both views
     add_track_dialog.gd  node + property picker
@@ -308,7 +310,7 @@ out of the global class table at runtime.
 
 ## Version support
 
-Developed, tested and verified against **Godot 4.7-stable**, which is also what
+Developed, tested and verified against **Godot 4.8-stable**, which is also what
 `project.godot` declares under `config/features`. It is written against the
 Godot 4 plugin API, which has been stable across the 4.x series, so earlier 4.x
 releases are likely to work — but that is an expectation, not a claim: no other

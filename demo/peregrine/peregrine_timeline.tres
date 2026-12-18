@@ -1,14 +1,13 @@
-[gd_resource type="Resource" script_class="MotionTimeline" format=3]
+[gd_resource type="Resource" script_class="MotionTimeline" format=3 uid="uid://i1cvfpwp72c2"]
 
-[ext_resource type="Script" path="res://addons/godotion/core/motion_marker.gd" id="1_exa3o"]
-[ext_resource type="Script" path="res://addons/godotion/core/motion_timeline.gd" id="2_h35hq"]
-[ext_resource type="Script" path="res://addons/godotion/core/motion_track.gd" id="3_ijo81"]
-[ext_resource type="Script" path="res://addons/godotion/core/motion_key.gd" id="4_y05hv"]
+[ext_resource type="Script" uid="uid://bq7lofxfc6kib" path="res://addons/godotion/core/motion_marker.gd" id="1_exa3o"]
+[ext_resource type="Script" uid="uid://co2onqoiaaclb" path="res://addons/godotion/core/motion_timeline.gd" id="2_h35hq"]
+[ext_resource type="Script" uid="uid://ca3o31nsmihi3" path="res://addons/godotion/core/motion_track.gd" id="3_ijo81"]
+[ext_resource type="Script" uid="uid://cglcyirm8wwp3" path="res://addons/godotion/core/motion_key.gd" id="4_y05hv"]
 
 [sub_resource type="Resource" id="Resource_ly710"]
 script = ExtResource("1_exa3o")
 name = "Badge"
-time = 0.33
 color = Color(1, 0.37254903, 0.56078434, 1)
 
 [sub_resource type="Resource" id="Resource_luv8q"]
@@ -66,15 +65,15 @@ keys = Array[ExtResource("4_y05hv")]([SubResource("Resource_t725h"), SubResource
 
 [sub_resource type="Resource" id="Resource_fgvt6"]
 script = ExtResource("4_y05hv")
-time = 0.33
+time = 0.3333333333333333
 interp = 5
-out_handle = Vector2(0.19, 1)
+out_handle = Vector2(0.42, 0)
 
 [sub_resource type="Resource" id="Resource_5nspp"]
 script = ExtResource("4_y05hv")
 time = 1.73
 value = 1.0
-in_handle = Vector2(-0.78, 0)
+in_handle = Vector2(0, 0)
 
 [sub_resource type="Resource" id="Resource_2weni"]
 script = ExtResource("3_ijo81")
@@ -84,15 +83,15 @@ keys = Array[ExtResource("4_y05hv")]([SubResource("Resource_fgvt6"), SubResource
 
 [sub_resource type="Resource" id="Resource_gyy0d"]
 script = ExtResource("4_y05hv")
-time = 0.33
+time = 0.3333333333333333
 value = -36.0
 interp = 5
-out_handle = Vector2(0.19, 1)
+out_handle = Vector2(0.42, 0)
 
 [sub_resource type="Resource" id="Resource_ps88l"]
 script = ExtResource("4_y05hv")
 time = 1.73
-in_handle = Vector2(-0.78, 0)
+in_handle = Vector2(0, 0)
 
 [sub_resource type="Resource" id="Resource_thnva"]
 script = ExtResource("3_ijo81")
@@ -567,3 +566,4 @@ duration = 9.0
 fps = 30
 tracks = Array[ExtResource("3_ijo81")]([SubResource("Resource_fhig6"), SubResource("Resource_vj8ma"), SubResource("Resource_2weni"), SubResource("Resource_thnva"), SubResource("Resource_2elwb"), SubResource("Resource_qbr7w"), SubResource("Resource_8x7lt"), SubResource("Resource_skwow"), SubResource("Resource_3yynl"), SubResource("Resource_3rg84"), SubResource("Resource_p5hrc"), SubResource("Resource_hf51k"), SubResource("Resource_acu7g"), SubResource("Resource_a3qs4"), SubResource("Resource_xrxfc"), SubResource("Resource_ttwg1"), SubResource("Resource_3ors5"), SubResource("Resource_qtf6w"), SubResource("Resource_e0or2"), SubResource("Resource_1ehe7"), SubResource("Resource_tj1s4"), SubResource("Resource_x607j"), SubResource("Resource_0q6la"), SubResource("Resource_0qbqy"), SubResource("Resource_2mofd"), SubResource("Resource_hfdnw"), SubResource("Resource_khqic"), SubResource("Resource_m76ab"), SubResource("Resource_ppkfp"), SubResource("Resource_na5fe"), SubResource("Resource_rh248"), SubResource("Resource_u105n")])
 markers = Array[ExtResource("1_exa3o")]([SubResource("Resource_ly710"), SubResource("Resource_luv8q"), SubResource("Resource_j3qem"), SubResource("Resource_rbaab"), SubResource("Resource_perrq")])
+loop_region_end = 9.0

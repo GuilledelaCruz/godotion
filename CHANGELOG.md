@@ -4,6 +4,89 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A missing property on one node no longer silences the same property on
+  every other node.** `MotionPlayer` cached property probes by property name
+  alone, so one bad track marked e.g. `position` unusable timeline-wide, and a
+  valid property whose current value happened to be `null` (an unassigned
+  `texture` or `stream`) was reported as missing and never written. Probes are
+  now keyed per `(node, property)`, and property existence is checked against
+  the node's property list instead of testing whether the current value is
+  `null`. Covered by `_test_player_property_probe_isolation()` in
+  `tests/test_core.gd`.
+- **`MotionTimeline.get_play_range()` no longer returns an inverted range.**
+  A loop region starting at or past the authored `duration` produced
+  `start > end` (negative span), which poisoned `wrap_time()`, `get_cycle()`
+  and `is_finished()`. Such regions — like already-inverted ones — now fall
+  back to the full duration; a region ending past the duration still clamps to
+  it. Covered in `_test_loop_region()`; runtime suite is now 342 assertions.
+- **The panel preview no longer shows off-frame content in the editor.** The
+  peregrine demo's root `PeregrineCard` Control now sets `clip_contents = true`
+  (also emitted by `tests/build_peregrine.gd`). F6 hides off-frame slide-in
+  starts and reticle overflow because the running viewport clips to the
+  composition; the editor's 2D view has no such clip, so the root now supplies
+  it for the Godotion preview too.
+- **`diagnose.gd` exits cleanly on Godot 4.8.** It now disarms `autoplay` before
+  adding the scene to the tree — keeping the authored value in metadata for the
+  report — because an autoplaying MotionPlayer fired its t=0 cue once the tree
+  started processing, leaving an `AudioStreamPlaybackWAV` and `ambient-air.wav`
+  live at exit as a leaked instance / "resource still in use". The diagnostic
+  is passive again and produces no shutdown errors.
+- **`diagnose.gd` no longer flags valid `null`-valued properties as missing.**
+  It now uses the same existence check as `MotionPlayer`
+  (`MotionPlayer._property_exists()` — property-list lookup instead of
+  `get_indexed() == null`), so a track targeting e.g. an unassigned `texture` or
+  `stream` is reported normally while a genuinely invalid property name still
+  raises the warning.
+
+### Changed
+
+- **Idle panels no longer run per-frame auto-key polling.** `_process` is
+  enabled only while previewing or while a selected key is armed at the
+  playhead; `_sync_processing()` keeps that state in step across selection,
+  playhead, preview, timeline changes and track lock/undo changes (via the
+  timeline's `changed` signal). The probe now checks both states (67 → 71
+  editor assertions).
+- **Editor layer split into focused files without behaviour change.**
+  `timeline_panel.gd` delegates toolbar construction to `timeline_toolbar.gd`
+  (which owns the controls and validation constants) and `timeline_canvas.gd`
+  delegates drawing to `timeline_canvas_renderer.gd`; input, hit-testing and
+  view state stay in the canvas. Both canvases and the toolbar use their
+  existing scripts unchanged from the probe's point of view.
+
+## [1.2.3] — 2026-12-18
+
+Migrated to **Godot 4.8-stable**. No plugin or test code needed to change.
+
+### Changed
+
+- **Godot 4.8-stable is now the tested baseline.** `project.godot` declares
+  `config/features` `"4.8"`, and CI runs against `4.8-stable`.
+- The 4.8 editor dropped two settings that had become redundant defaults from
+  `project.godot`: `window/stretch/aspect` (resolves to `keep`, unchanged
+  behaviour) and the `[animation]` compatibility flag.
+- Scenes and resources gained `uid://` attributes on their headers and
+  `ext_resource` entries, and the four imported SVG/JPG assets gained 4.8's new
+  importer fields (`compress/high_quality_mode`,
+  `mipmaps/preserve_alpha_test_coverage`, `mipmaps/alpha_test_threshold`).
+- In `demo/peregrine/peregrine.tscn`, shader parameters that were serialized as
+  `null` were written out with explicit values matching each shader's uniform
+  defaults, `theme_override_*` properties were reordered by the serializer, and
+  `FooterMeta`'s label offsets were persisted from its `@tool` script's layout
+  pass. None of this changes playback or rendering.
+- `plugin.cfg` (both the plugin and the dev probe) now tracks the changelog at
+  `1.2.3`, after being left at `1.1.0`.
+
+### Verified on 4.8-stable
+
+- Clean `--headless --import`.
+- Runtime core suite: **333 passed, 0 failed**.
+- Editor probe: **67 passed, 0 failed**.
+- `diagnose.gd` reports no problems against both demos.
+
 ## [1.2.2] — 2026-08-09
 
 ### Fixed
@@ -373,7 +456,12 @@ Initial scaffold. Verified against Godot 4.7-stable.
 - Add Track dialog that expands vector and color components into keyable paths.
 - Undo/redo coverage for every mutation via `EditorUndoRedoManager`.
 
-[Unreleased]: https://github.com/TheSandemon/godotion/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/TheSandemon/godotion/compare/v1.2.3...HEAD
+[1.2.3]: https://github.com/TheSandemon/godotion/compare/v1.2.2...v1.2.3
+[1.2.2]: https://github.com/TheSandemon/godotion/compare/v1.2.1...v1.2.2
+[1.2.1]: https://github.com/TheSandemon/godotion/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/TheSandemon/godotion/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/TheSandemon/godotion/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/TheSandemon/godotion/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/TheSandemon/godotion/releases/tag/v1.0.0
 [0.1.0]: https://github.com/TheSandemon/godotion/releases/tag/v0.1.0
